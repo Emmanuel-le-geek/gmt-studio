@@ -1,0 +1,132 @@
+name: Build GMT Studio macOS (.dmg)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Build macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: arm64
+            dmg_name: GMT_Studio-macOS-arm64.dmg
+          - os: macos-15-intel
+            arch: x86_64
+            dmg_name: GMT_Studio-macOS-x86_64.dmg
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Generate default frames and macOS .icns icon
+        run: |
+          python -c "from core.photo_frame_renderer import ensure_default_frame; ensure_default_frame()"
+          if [ -f "assets/gmt_studio.png" ]; then
+            mkdir -p gmt_studio.iconset
+            sips -z 16 16     assets/gmt_studio.png --out gmt_studio.iconset/icon_16x16.png
+            sips -z 32 32     assets/gmt_studio.png --out gmt_studio.iconset/icon_16x16@2x.png
+            sips -z 32 32     assets/gmt_studio.png --out gmt_studio.iconset/icon_32x32.png
+            sips -z 64 64     assets/gmt_studio.png --out gmt_studio.iconset/icon_32x32@2x.png
+            sips -z 128 128   assets/gmt_studio.png --out gmt_studio.iconset/icon_128x128.png
+            sips -z 256 256   assets/gmt_studio.png --out gmt_studio.iconset/icon_128x128@2x.png
+            sips -z 256 256   assets/gmt_studio.png --out gmt_studio.iconset/icon_256x256.png
+            sips -z 512 512   assets/gmt_studio.png --out gmt_studio.iconset/icon_256x256@2x.png
+            sips -z 512 512   assets/gmt_studio.png --out gmt_studio.iconset/icon_512x512.png
+            sips -z 1024 1024 assets/gmt_studio.png --out gmt_studio.iconset/icon_512x512@2x.png
+            iconutil -c icns gmt_studio.iconset -o assets/gmt_studio.icns
+            rm -rf gmt_studio.iconset
+          fi
+
+      - name: Build GMT Studio.app with PyInstaller
+        run: |
+          ICON_FLAG=""
+          if [ -f "assets/gmt_studio.icns" ]; then
+            ICON_FLAG="--icon assets/gmt_studio.icns"
+          fi
+          python -m PyInstaller \
+            --noconfirm \
+            --clean \
+            --windowed \
+            --onedir \
+            --name "GMT Studio" \
+            --osx-bundle-identifier "com.gabonmediatime.gmtstudio" \
+            $ICON_FLAG \
+            --add-data "assets:assets" \
+            --add-data "assets/cadres:assets/cadres" \
+            --hidden-import "PIL.WebPImagePlugin" \
+            --hidden-import "PIL._webp" \
+            --hidden-import "PIL.AvifImagePlugin" \
+            --collect-submodules "ui" \
+            --collect-submodules "core" \
+            main.py
+
+      - name: Sign bundle ad-hoc and run smoke check
+        run: |
+          codesign --force --deep --sign - "dist/GMT Studio.app"
+          QT_QPA_PLATFORM=offscreen "dist/GMT Studio.app/Contents/MacOS/GMT Studio" --verify-load "assets/vovo_logo.png" "/tmp/verify_mac.txt"
+          cat /tmp/verify_mac.txt
+
+      - name: Package .dmg installer
+        run: |
+          rm -rf dmg_staging release_assets
+          mkdir -p dmg_staging release_assets
+          ditto "dist/GMT Studio.app" "dmg_staging/GMT Studio.app"
+          ln -s /Applications dmg_staging/Applications
+          hdiutil create \
+            -volname "GMT Studio" \
+            -srcfolder dmg_staging \
+            -ov \
+            -format UDZO \
+            "release_assets/${{ matrix.dmg_name }}"
+          ls -lh "release_assets/${{ matrix.dmg_name }}"
+
+      - name: Upload .dmg artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.dmg_name }}
+          path: release_assets/${{ matrix.dmg_name }}
+
+  publish-release:
+    name: Attach .dmg installers to GitHub Release
+    needs: build-macos
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download built .dmg artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+
+      - name: Upload .dmg files to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -lh release_assets/
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release_assets/*.dmg --clobber
+          else
+            gh release create "$TAG" release_assets/*.dmg --title "GMT Studio $TAG" --generate-notes
+          fi

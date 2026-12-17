@@ -1,0 +1,28 @@
+# Build & packaging outputs
+build/
+dist/
+output/
+release_assets/
+dmg_staging/
+*.spec
+*.dmg
+*.exe
+assets/gmt_studio.icns
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.log
