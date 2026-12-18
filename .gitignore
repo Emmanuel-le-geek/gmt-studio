@@ -7,6 +7,9 @@ dmg_staging/
 *.spec
 *.dmg
 *.exe
+*.rar
+*.zip
+*.7z
 assets/gmt_studio.icns
 
 # Python

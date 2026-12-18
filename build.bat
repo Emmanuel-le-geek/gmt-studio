@@ -53,6 +53,12 @@ python -m PyInstaller ^
     --hidden-import "PIL.WebPImagePlugin" ^
     --hidden-import "PIL._webp" ^
     --hidden-import "PIL.AvifImagePlugin" ^
+    --hidden-import "cv2" ^
+    --hidden-import "numpy" ^
+    --hidden-import "PyQt6.QtWebEngineWidgets" ^
+    --hidden-import "PyQt6.QtWebEngineCore" ^
+    --hidden-import "PyQt6.QtWebChannel" ^
+    --hidden-import "PyQt6.QtNetwork" ^
     --collect-submodules "ui" ^
     --collect-submodules "core" ^
     main.py

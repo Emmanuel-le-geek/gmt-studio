@@ -29,7 +29,24 @@ class _ModulePreviewIcon(QWidget):
         painter.setPen(QPen(border_color, 1.5))
         painter.drawRoundedRect(1, 1, self.width() - 2, self.height() - 2, 7, 7)
 
-        if self._active and self._module_id == "photo_frame":
+        if self._active and self._module_id == "photo_retouch":
+            # Split Before/After portrait card with emerald divider handle
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#2F2F2F"))
+            painter.drawRoundedRect(6, 5, 26, 34, 4, 4)
+            painter.setBrush(QColor("#1A3A31"))
+            painter.drawRoundedRect(32, 5, 26, 34, 4, 4)
+
+            painter.setBrush(QColor("#525252"))
+            painter.drawEllipse(24, 11, 16, 15)
+            painter.drawRoundedRect(18, 27, 28, 10, 4, 4)
+
+            painter.setPen(QPen(QColor("#FFFFFF"), 1.5))
+            painter.drawLine(32, 4, 32, 40)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(ACCENT))
+            painter.drawEllipse(28, 18, 8, 8)
+        elif self._active and self._module_id == "photo_frame":
             # Miniature portrait silhouette + emerald VôVô frame with bottom-right notch
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor("#383838"))

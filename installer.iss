@@ -4,8 +4,8 @@
 [Setup]
 AppId={{8B6E4A1D-2F93-4C5E-9A71-3D2B6E8C4F10}
 AppName=GMT Studio
-AppVersion=1.0.0
-AppVerName=GMT Studio 1.0.0
+AppVersion=1.1.0
+AppVerName=GMT Studio 1.1.0
 AppPublisher=Gabon Media Time
 AppPublisherURL=https://gabonmediatime.com
 AppSupportURL=https://gabonmediatime.com

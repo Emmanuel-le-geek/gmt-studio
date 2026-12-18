@@ -33,6 +33,12 @@ def _create_photo_frame_view() -> QWidget:
     return PhotoFrameView()
 
 
+def _create_photo_retouch_view() -> QWidget:
+    from ui.photo_retouch_view import PhotoRetouchView
+
+    return PhotoRetouchView()
+
+
 def get_modules() -> list[ModuleDefinition]:
     """Return the ordered list of modules displayed on the Home hub."""
     return [
@@ -61,15 +67,15 @@ def get_modules() -> list[ModuleDefinition]:
             factory=_create_photo_frame_view,
         ),
         ModuleDefinition(
-            id="module_3",
-            title="Module 3 (En développement)",
-            subtitle="Emplacement réservé",
+            id="photo_retouch",
+            title="Retouche Photo Pro",
+            subtitle="Studio GMT • Portrait & Reportage 100 % Local",
             description=(
-                "Emplacement prêt pour intégrer un futur module éditorial ou "
-                "d'automatisation audiovisuelle Gabon Media Time."
+                "Retouche photo professionnelle hors ligne : balance des blancs, "
+                "visage éclairé sans brûler les blancs, lissage peau naturel et netteté précise."
             ),
-            status="coming_soon",
-            badge="Prochainement",
-            factory=None,
+            status="active",
+            badge="ACTIF",
+            factory=_create_photo_retouch_view,
         ),
     ]

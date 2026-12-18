@@ -17,12 +17,14 @@ from PyQt6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSlider,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
 
 from core.config import AppConfig, load_config
-from core.theme import open_path_in_file_manager
+from core.theme import BG_DARK, BORDER, SURFACE, open_path_in_file_manager
+from ui.chatgpt_retouch_panel import ChatGPTRetouchPanel
 from core.photo_frame_renderer import (
     PhotoFrameConfig,
     build_photo_export_filename,
@@ -32,7 +34,6 @@ from core.photo_frame_renderer import (
     list_available_frames,
     user_cadres_dir,
 )
-from core.theme import BG_DARK, SURFACE
 from ui.widgets.frame_canvas import InteractiveFrameCanvas
 
 
@@ -95,6 +96,23 @@ class PhotoFrameView(QWidget):
         self.photo_info_lbl.setObjectName("MutedLabel")
         self.photo_info_lbl.setWordWrap(True)
         photo_layout.addWidget(self.photo_info_lbl)
+
+        ai_actions = QHBoxLayout()
+        ai_actions.setSpacing(8)
+        self.chatgpt_toggle_btn = QPushButton("Retoucher la photo (ChatGPT)")
+        self.chatgpt_toggle_btn.setCheckable(True)
+        self.chatgpt_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.chatgpt_toggle_btn.setToolTip("Ouvrir le panneau ChatGPT pour retoucher la photo")
+        self.chatgpt_toggle_btn.toggled.connect(self.toggle_chatgpt_panel)
+        ai_actions.addWidget(self.chatgpt_toggle_btn, 1)
+
+        self.open_photo_dir_btn = QPushButton("Dossier photo")
+        self.open_photo_dir_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.open_photo_dir_btn.setToolTip("Ouvrir le dossier de la photo d'invité")
+        self.open_photo_dir_btn.setEnabled(False)
+        self.open_photo_dir_btn.clicked.connect(self._open_photo_folder)
+        ai_actions.addWidget(self.open_photo_dir_btn)
+        photo_layout.addLayout(ai_actions)
         col.addWidget(photo_card)
 
         # 2. Frame Template Selector Card (assets/cadres/)
@@ -256,7 +274,34 @@ class PhotoFrameView(QWidget):
         self.canvas.zoom_changed.connect(self._on_canvas_zoom_changed)
         right_layout.addWidget(self.canvas, 1)
 
-        root.addWidget(right_panel, 1)
+        self.main_splitter = QSplitter(Qt.Orientation.Horizontal, self)
+        self.main_splitter.setChildrenCollapsible(False)
+        self.main_splitter.setHandleWidth(3)
+        self.main_splitter.addWidget(right_panel)
+
+        self.chatgpt_panel = ChatGPTRetouchPanel(
+            show_prompt_bar=True,
+            closable=True,
+            lazy_load=True,
+            apply_button_text="Appliquer le résultat au cadre",
+            download_question_template=(
+                "L'image « {filename} » a été téléchargée.\n\n"
+                "Voulez-vous l'appliquer directement derrière le cadre PNG "
+                "(en conservant votre réglage de cadrage) ?"
+            ),
+            parent=self,
+        )
+        self.chatgpt_panel.setMinimumWidth(360)
+        self.chatgpt_panel.setStyleSheet(f"border-left: 1px solid {BORDER}; background-color: {BG_DARK};")
+        self.chatgpt_panel.setVisible(False)
+        self.chatgpt_panel.close_requested.connect(lambda: self.toggle_chatgpt_panel(False))
+        self.chatgpt_panel.status_message.connect(self._set_status)
+        self.chatgpt_panel.image_ready.connect(self.apply_retouched_photo_file)
+        self.main_splitter.addWidget(self.chatgpt_panel)
+        self.main_splitter.setStretchFactor(0, 3)
+        self.main_splitter.setStretchFactor(1, 2)
+
+        root.addWidget(self.main_splitter, 1)
 
     @staticmethod
     def _make_section_card(title: str) -> QFrame:
@@ -352,23 +397,64 @@ class PhotoFrameView(QWidget):
             return
         self.load_photo_file(path)
 
-    def load_photo_file(self, path: str) -> None:
-        """Load a guest photo into the interactive canvas and reset framing to centered 100%."""
+    def toggle_chatgpt_panel(self, visible: bool) -> None:
+        """Show or hide the embedded ChatGPT retouching sidebar on the right."""
+        want = bool(visible)
+        self.chatgpt_toggle_btn.blockSignals(True)
+        try:
+            self.chatgpt_toggle_btn.setChecked(want)
+        finally:
+            self.chatgpt_toggle_btn.blockSignals(False)
+
+        if want:
+            self.chatgpt_panel.ensure_browser_loaded()
+            self.chatgpt_panel.setVisible(True)
+            self.main_splitter.setSizes([560, 440])
+            self._set_status(
+                "ChatGPT Studio ouvert — Ajoutez la photo, cliquez sur « Insérer dans ChatGPT » puis appliquez.",
+                success=True,
+            )
+        else:
+            self.chatgpt_panel.setVisible(False)
+
+    def _open_photo_folder(self) -> None:
+        if not self._photo_path:
+            return
+        folder = os.path.dirname(os.path.abspath(self._photo_path))
+        if not os.path.isdir(folder):
+            return
+        try:
+            open_path_in_file_manager(folder)
+        except Exception as exc:
+            QMessageBox.warning(self, "Ouverture impossible", f"Impossible d'ouvrir le dossier :\n{exc}")
+
+    def apply_retouched_photo_file(self, path: str) -> None:
+        """Apply a ChatGPT-retouched photo behind the active PNG frame while preserving framing."""
+        self.load_photo_file(path, preserve_framing=True)
+
+    def load_photo_file(self, path: str, preserve_framing: bool = False) -> None:
+        """Load a guest photo behind the frame, optionally keeping existing zoom/offset."""
         try:
             pw, ph = self.canvas.set_photo(path)
             self._photo_path = path
-            self._offset_x = 0.0
-            self._offset_y = 0.0
-            self._syncing_ui = True
-            try:
-                self.zoom_slider.setValue(100)
-                self.zoom_lbl.setText("100 %")
-            finally:
-                self._syncing_ui = False
-            self.canvas.set_transform_params(100, 0.0, 0.0)
+            self.open_photo_dir_btn.setEnabled(True)
+            if preserve_framing:
+                self.canvas.set_transform_params(self.zoom_slider.value(), self._offset_x, self._offset_y)
+                status_msg = "Photo retouchée appliquée derrière le cadre (cadrage conservé)."
+            else:
+                self._offset_x = 0.0
+                self._offset_y = 0.0
+                self._syncing_ui = True
+                try:
+                    self.zoom_slider.setValue(100)
+                    self.zoom_lbl.setText("100 %")
+                finally:
+                    self._syncing_ui = False
+                self.canvas.set_transform_params(100, 0.0, 0.0)
+                status_msg = "Photo chargée — Glissez ou zoomez pour ajuster le cadrage."
             self.photo_info_lbl.setText(f"{os.path.basename(path)} ({pw} × {ph} px)")
             self._update_preview_badge()
-            self._set_status("Photo chargée — Glissez ou zoomez pour ajuster le cadrage.", success=True)
+            self._set_status(status_msg, success=True)
         except Exception as exc:
             QMessageBox.critical(self, "Import impossible", f"Impossible de charger la photo :\n{exc}")
 
@@ -467,3 +553,7 @@ class PhotoFrameView(QWidget):
             QMessageBox.critical(self, "Erreur d'export", f"Impossible d'exporter le visuel :\n{exc}")
             self._set_status("Échec de l'exportation.", success=False)
             return None
+
+    def cleanup_webengine(self) -> None:
+        """Clean up the embedded ChatGPT browser page cleanly."""
+        self.chatgpt_panel.cleanup_webengine()

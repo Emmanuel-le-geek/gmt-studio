@@ -31,6 +31,7 @@ from core.updater import (
     launch_installer,
 )
 from core.version import APP_VERSION
+from ui.chatgpt_retouch_panel import release_shared_chatgpt_profile
 from ui.home_view import HomeView
 
 
@@ -294,4 +295,9 @@ class MainWindow(QMainWindow):
         if self._update_worker is not None and self._update_worker.isRunning():
             self._update_worker.quit()
             self._update_worker.wait(2000)
+        for view in self._module_views.values():
+            cleanup = getattr(view, "cleanup_webengine", None)
+            if callable(cleanup):
+                cleanup()
+        release_shared_chatgpt_profile()
         super().closeEvent(event)

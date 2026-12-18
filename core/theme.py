@@ -364,4 +364,45 @@ QScrollBar::handle:vertical:hover {{
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
     height: 0px;
 }}
+
+QSplitter::handle {{
+    background-color: {BORDER};
+    width: 2px;
+    height: 2px;
+}}
+
+QSplitter::handle:hover {{
+    background-color: {ACCENT};
+}}
+
+QTabWidget::pane {{
+    border: 1px solid {BORDER};
+    border-radius: 8px;
+    background-color: {SURFACE};
+    top: -1px;
+}}
+
+QTabBar::tab {{
+    background-color: {TOPBAR_BG};
+    color: {TEXT_SECONDARY};
+    border: 1px solid {BORDER};
+    border-bottom: none;
+    border-top-left-radius: 7px;
+    border-top-right-radius: 7px;
+    padding: 7px 12px;
+    margin-right: 4px;
+    font-size: 12px;
+    font-weight: 600;
+}}
+
+QTabBar::tab:selected {{
+    background-color: {SURFACE_ELEVATED};
+    color: {TEXT_PRIMARY};
+    border-color: {ACCENT};
+}}
+
+QTabBar::tab:hover:!selected {{
+    background-color: {SURFACE};
+    color: {TEXT_PRIMARY};
+}}
 """
