@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import os
-import sys
 
-from PyQt6.QtCore import Qt, QTimer, QUrl
-from PyQt6.QtGui import QCloseEvent, QDesktopServices
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QCloseEvent
 from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
@@ -14,25 +13,19 @@ from PyQt6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
-    QProgressDialog,
     QPushButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from core.auto_updater import ReleaseInfo, UpdateCheckWorker
 from core.modules_registry import ModuleDefinition, get_modules
 from core.theme import ACCENT
-from core.updater import (
-    ReleaseInfo,
-    UpdateCheckWorker,
-    UpdateDownloadWorker,
-    get_update_download_dir,
-    launch_installer,
-)
 from core.version import APP_VERSION
 from ui.chatgpt_retouch_panel import release_shared_chatgpt_profile
 from ui.home_view import HomeView
+from ui.widgets.update_dialog import UpdateDialog
 
 
 class MainWindow(QMainWindow):
@@ -47,7 +40,7 @@ class MainWindow(QMainWindow):
         self._modules: dict[str, ModuleDefinition] = {m.id: m for m in get_modules()}
         self._module_views: dict[str, QWidget] = {}
         self._update_worker: UpdateCheckWorker | None = None
-        self._download_worker: UpdateDownloadWorker | None = None
+        self._active_update_dialog: UpdateDialog | None = None
         self._latest_release: ReleaseInfo | None = None
         self._startup_update_timer: QTimer | None = None
 
@@ -95,7 +88,7 @@ class MainWindow(QMainWindow):
         self.update_btn.setObjectName("NavHomeButton")
         self.update_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.update_btn.setToolTip("Vérifier les mises à jour sur GitHub")
-        self.update_btn.clicked.connect(lambda: self.check_for_updates(manual=True))
+        self.update_btn.clicked.connect(self._on_update_button_clicked)
         tb_layout.addWidget(self.update_btn)
 
         version_label = QLabel(f"Gabon Media Time • Suite de Production v{APP_VERSION}")
@@ -155,6 +148,12 @@ class MainWindow(QMainWindow):
         self._update_worker = worker
         worker.start()
 
+    def _on_update_button_clicked(self) -> None:
+        if self._latest_release is not None:
+            self.show_update_dialog(self._latest_release)
+            return
+        self.check_for_updates(manual=True)
+
     def _on_update_check_finished(self) -> None:
         self.update_btn.setEnabled(True)
         if self._latest_release is not None:
@@ -164,6 +163,7 @@ class MainWindow(QMainWindow):
 
     def _on_up_to_date(self, current_version: str, manual: bool) -> None:
         if manual:
+            self.update_btn.setText(f"À jour (v{current_version})")
             QMessageBox.information(
                 self,
                 "Mises à jour GMT Studio",
@@ -185,113 +185,30 @@ class MainWindow(QMainWindow):
         self.update_btn.setObjectName("UpdateAvailableButton")
         self.update_btn.style().unpolish(self.update_btn)
         self.update_btn.style().polish(self.update_btn)
+        self.show_update_dialog(info)
 
-        notes = info.release_notes.strip()
-        if len(notes) > 600:
-            notes = notes[:600].rstrip() + "..."
-
-        body = (
-            f"Une nouvelle version de GMT Studio est disponible !\n\n"
-            f"Version installée : v{APP_VERSION}\n"
-            f"Nouvelle version : v{info.version}"
-        )
-        if notes:
-            body += f"\n\nNouveautés :\n{notes}"
-
-        msg = QMessageBox(self)
-        msg.setIcon(QMessageBox.Icon.Information)
-        msg.setWindowTitle("Mise à jour disponible")
-        msg.setText(body)
-
-        download_btn = None
-        if info.download_url:
-            btn_label = "Télécharger (.dmg)" if sys.platform == "darwin" else "Télécharger et installer"
-            download_btn = msg.addButton(btn_label, QMessageBox.ButtonRole.AcceptRole)
-        github_btn = msg.addButton("Voir sur GitHub", QMessageBox.ButtonRole.ActionRole)
-        msg.addButton("Plus tard", QMessageBox.ButtonRole.RejectRole)
-        msg.setDefaultButton(download_btn or github_btn)
-        msg.exec()
-
-        clicked = msg.clickedButton()
-        if download_btn is not None and clicked == download_btn:
-            self._start_update_download(info)
-        elif clicked == github_btn:
-            QDesktopServices.openUrl(QUrl(info.html_url))
-
-    def _start_update_download(self, info: ReleaseInfo) -> None:
-        if not info.download_url:
-            return
-        if self._download_worker is not None and self._download_worker.isRunning():
+    def show_update_dialog(self, info: ReleaseInfo) -> None:
+        """Open the dark GMT Studio update dialog for downloading and applying info."""
+        if self._active_update_dialog is not None and self._active_update_dialog.isVisible():
+            self._active_update_dialog.raise_()
+            self._active_update_dialog.activateWindow()
             return
 
-        dest_dir = get_update_download_dir()
-        default_name = "GMT_Studio-macOS.dmg" if sys.platform == "darwin" else "Setup_GMT_Studio.exe"
-        dest_path = os.path.join(dest_dir, info.asset_name or default_name)
-        dlg = QProgressDialog(
-            f"Téléchargement de {info.asset_name or 'la mise à jour'}...",
-            "Annuler",
-            0,
-            100,
-            self,
-        )
-        dlg.setWindowTitle("Mise à jour GMT Studio")
-        dlg.setWindowModality(Qt.WindowModality.WindowModal)
-        dlg.setMinimumDuration(0)
-        dlg.setValue(0)
+        dlg = UpdateDialog(info, self)
+        dlg.ready_to_restart.connect(self._on_update_ready_to_restart)
+        self._active_update_dialog = dlg
+        dlg.exec()
+        self._active_update_dialog = None
 
-        worker = UpdateDownloadWorker(info.download_url, dest_path, self)
-        dlg.canceled.connect(worker.cancel)
-
-        def on_progress(pct: int) -> None:
-            if pct < 0:
-                dlg.setRange(0, 0)
-            else:
-                if dlg.maximum() == 0:
-                    dlg.setRange(0, 100)
-                dlg.setValue(pct)
-
-        def on_finished(path: str) -> None:
-            dlg.close()
-            try:
-                launch_installer(path)
-                if sys.platform == "darwin":
-                    QMessageBox.information(
-                        self,
-                        "Mise à jour prête",
-                        f"L'image disque a été enregistrée dans Téléchargements et ouverte :\n{path}\n\n"
-                        "Glissez GMT Studio dans votre dossier Applications pour finaliser la mise à jour.",
-                    )
-                else:
-                    QApplication.quit()
-            except Exception as exc:
-                QMessageBox.critical(
-                    self,
-                    "Lancement impossible",
-                    f"Le téléchargement est terminé, mais le fichier n'a pas pu être ouvert :\n{exc}",
-                )
-
-        def on_failed(err: str) -> None:
-            was_canceled = dlg.wasCanceled()
-            dlg.close()
-            if not was_canceled:
-                QMessageBox.warning(
-                    self,
-                    "Échec du téléchargement",
-                    f"Le téléchargement de la mise à jour a échoué :\n{err}",
-                )
-
-        worker.progress.connect(on_progress)
-        worker.finished_download.connect(on_finished)
-        worker.download_failed.connect(on_failed)
-        self._download_worker = worker
-        worker.start()
+    def _on_update_ready_to_restart(self) -> None:
+        QApplication.quit()
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._startup_update_timer is not None:
             self._startup_update_timer.stop()
-        if self._download_worker is not None and self._download_worker.isRunning():
-            self._download_worker.cancel()
-            self._download_worker.wait(2000)
+        if self._active_update_dialog is not None:
+            self._active_update_dialog.close()
+            self._active_update_dialog = None
         if self._update_worker is not None and self._update_worker.isRunning():
             self._update_worker.quit()
             self._update_worker.wait(2000)

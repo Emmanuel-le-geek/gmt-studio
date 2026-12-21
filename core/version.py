@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 APP_NAME = "GMT Studio"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 UPDATE_CHECK_URL = "https://api.github.com/repos/Emmanuel-le-geek/gmt-studio/releases/latest"
 RELEASES_PAGE_URL = "https://github.com/Emmanuel-le-geek/gmt-studio/releases"
 

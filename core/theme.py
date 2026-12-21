@@ -405,4 +405,20 @@ QTabBar::tab:hover:!selected {{
     background-color: {SURFACE};
     color: {TEXT_PRIMARY};
 }}
+
+QProgressBar {{
+    background-color: {BG_DARK};
+    border: 1px solid {BORDER};
+    border-radius: 6px;
+    height: 16px;
+    text-align: center;
+    color: {TEXT_PRIMARY};
+    font-size: 11px;
+    font-weight: 700;
+}}
+
+QProgressBar::chunk {{
+    background-color: {ACCENT};
+    border-radius: 5px;
+}}
 """
